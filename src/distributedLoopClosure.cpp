@@ -1,10 +1,10 @@
 #include "distributedMapping.h"
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
-	class distributedMapping: handle message callback 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
+	class distributedMapping: handle message callback
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void distributedMapping::loopInfoHandler(
-	const dcl_slam::loop_infoConstPtr& msg,
+	const dcl_slam::msg::LoopInfo::ConstSharedPtr& msg,
 	int& id)
 {
 	// Situation 1: need to add pointcloud for loop closure verification
@@ -16,7 +16,7 @@ void distributedMapping::loopInfoHandler(
 		}
 
 		// copy message
-		dcl_slam::loop_info loop_msg;
+		dcl_slam::msg::LoopInfo loop_msg;
 		loop_msg.robot0 = msg->robot0;
 		loop_msg.robot1 = msg->robot1;
 		loop_msg.index0 = msg->index0;
@@ -24,8 +24,8 @@ void distributedMapping::loopInfoHandler(
 		loop_msg.init_yaw = msg->init_yaw;
 		loop_msg.noise = 888.0; // this loop need verification
 
-		CHECK_LT(loop_msg.index0,keyposes_cloud_6d->size());
-		CHECK_LT(loop_msg.index0,robots[id_].keyframe_cloud_array.size());
+		CHECK_LT(loop_msg.index0, (int)keyposes_cloud_6d->size());
+		CHECK_LT(loop_msg.index0, (int)robots[id_].keyframe_cloud_array.size());
 
 		// filtered pointcloud
 		pcl::PointCloud<PointPose3D>::Ptr cloudTemp(new pcl::PointCloud<PointPose3D>());
@@ -37,7 +37,7 @@ void distributedMapping::loopInfoHandler(
 		loop_msg.pose0 = gtsamPoseToTransform(pclPointTogtsamPose3(keyposes_cloud_6d->points[loop_msg.index0]));
 
 		// publish to others for verification
-		robots[id_].pub_loop_info.publish(loop_msg);
+		robots[id_].pub_loop_info->publish(loop_msg);
 	}
 	// Situation 2: need to verify loop closure in this robot
 	else if((int)msg->noise == 888)
@@ -65,7 +65,7 @@ void distributedMapping::loopInfoHandler(
 		Pose3 pose_between = transformToGtsamPose(msg->pose_between);
 		NonlinearFactor::shared_ptr factor(new BetweenFactor<Pose3>(
 			Symbol('a'+msg->robot0, msg->index0), Symbol('a'+msg->robot1, msg->index1), pose_between, loop_noise));
-		
+
 		// update adjacency matrix
 		adjacency_matrix(msg->robot0, msg->robot1) += 1;
 		adjacency_matrix(msg->robot1, msg->robot0) += 1;
@@ -96,12 +96,12 @@ void distributedMapping::loopInfoHandler(
 	}
 }
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 	class distributedMapping: loop closure
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void distributedMapping::performRSIntraLoopClosure()
 {
-	if(copy_keyposes_cloud_3d->size() <= intra_robot_loop_ptr || intra_robot_loop_closure_enable_)
+	if(copy_keyposes_cloud_3d->size() <= (size_t)intra_robot_loop_ptr || intra_robot_loop_closure_enable_)
 	{
 		return;
 	}
@@ -134,7 +134,7 @@ int distributedMapping::detectLoopClosureDistance(
 	kdtree_history_keyposes->setInputCloud(copy_keyposes_cloud_3d);
 	kdtree_history_keyposes->radiusSearch(copy_keyposes_cloud_3d->points[cur_ptr],
 		search_radius_, indices, distances, 0);
-	
+
 	for (int i = 0; i < (int)indices.size(); ++i)
 	{
 		int index = indices[i];
@@ -180,7 +180,7 @@ void distributedMapping::calculateTransformation(
 	const int& loop_key0,
 	const int& loop_key1)
 {
-	CHECK_LT(loop_key0, copy_keyposes_cloud_6d->size());
+	CHECK_LT(loop_key0, (int)copy_keyposes_cloud_6d->size());
 
 	// get initial pose
 	Pose3 loop_pose0 = pclPointTogtsamPose3(copy_keyposes_cloud_6d->points[loop_key0]);
@@ -201,28 +201,28 @@ void distributedMapping::calculateTransformation(
 	// fail safe check for cloud
 	if(scan_cloud->size() < 300 || map_cloud->size() < 1000)
 	{
-		ROS_WARN("keyFrameCloud too little points 1");
+		RCLCPP_WARN(nh->get_logger(), "keyFrameCloud too little points 1");
 		return;
 	}
 
 	// publish cloud
-	if(pub_scan_of_scan2map.getNumSubscribers() != 0)
+	if(pub_scan_of_scan2map->get_subscription_count() != 0)
 	{
-		sensor_msgs::PointCloud2 scan_cloud_msg;
+		sensor_msgs::msg::PointCloud2 scan_cloud_msg;
 		pcl::toROSMsg(*scan_cloud_ds, scan_cloud_msg);
-		scan_cloud_msg.header.stamp = ros::Time::now();
+		scan_cloud_msg.header.stamp = nh->now();
 		scan_cloud_msg.header.frame_id = world_frame_;
-		pub_scan_of_scan2map.publish(scan_cloud_msg);
+		pub_scan_of_scan2map->publish(scan_cloud_msg);
 	}
-	if(pub_map_of_scan2map.getNumSubscribers() != 0)
+	if(pub_map_of_scan2map->get_subscription_count() != 0)
 	{
-		sensor_msgs::PointCloud2 map_cloud_msg;
+		sensor_msgs::msg::PointCloud2 map_cloud_msg;
 		pcl::toROSMsg(*map_cloud_ds, map_cloud_msg);
-		map_cloud_msg.header.stamp = ros::Time::now();
+		map_cloud_msg.header.stamp = nh->now();
 		map_cloud_msg.header.frame_id = world_frame_;
-		pub_map_of_scan2map.publish(map_cloud_msg);
+		pub_map_of_scan2map->publish(map_cloud_msg);
 	}
-	
+
 	// icp settings
 	static pcl::IterativeClosestPoint<PointPose3D, PointPose3D> icp;
 	icp.setMaxCorrespondenceDistance(2*search_radius_);
@@ -230,7 +230,6 @@ void distributedMapping::calculateTransformation(
 	icp.setTransformationEpsilon(1e-6);
 	icp.setEuclideanFitnessEpsilon(1e-6);
 	icp.setRANSACIterations(0);
-	// icp.setRANSACOutlierRejectionThreshold(ransac_outlier_reject_threshold_);
 
 	// align clouds
 	icp.setInputSource(scan_cloud_ds);
@@ -242,13 +241,13 @@ void distributedMapping::calculateTransformation(
 	float fitness_score = icp.getFitnessScore();
 	if(icp.hasConverged() == false || fitness_score > fitness_score_threshold_)
 	{
-		ROS_DEBUG("\033[1;34m[IntraLoop<%d>] [%d]-[%d] ICP failed (%.2f > %.2f). Reject.\033[0m",
+		RCLCPP_DEBUG(nh->get_logger(), "\033[1;34m[IntraLoop<%d>] [%d]-[%d] ICP failed (%.2f > %.2f). Reject.\033[0m",
 			id_, loop_key0, loop_key1, fitness_score, fitness_score_threshold_);
 		LOG(INFO) << "[IntraLoop<" << id_ << ">] ICP failed ("
 			<< fitness_score << " > " << fitness_score_threshold_ << "). Reject." << endl;
 		return;
 	}
-	ROS_DEBUG("\033[1;34m[IntraLoop<%d>] [%d]-[%d] ICP passed (%.2f < %.2f). Add.\033[0m",
+	RCLCPP_DEBUG(nh->get_logger(), "\033[1;34m[IntraLoop<%d>] [%d]-[%d] ICP passed (%.2f < %.2f). Add.\033[0m",
 		id_, loop_key0, loop_key1, fitness_score, fitness_score_threshold_);
 	LOG(INFO) << "[IntraLoop<" << id_ << ">] ICP passed ("
 		<< fitness_score << " < " << fitness_score_threshold_ << "). Add." << endl;
@@ -266,7 +265,7 @@ void distributedMapping::calculateTransformation(
 	Pose3 pose_between = pose_from.between(pose_to);
 	LOG(INFO) << "[IntraLoop<" << id_ << ">] pose_between: " << pose_between.translation().x() << " "
 		<< pose_between.translation().y() << " " << pose_between.translation().z() << "." << endl;
-	
+
 	// add loop factor
 	Vector vector6(6);
 	vector6 << fitness_score, fitness_score, fitness_score, fitness_score, fitness_score, fitness_score;
@@ -299,7 +298,7 @@ void distributedMapping::loopFindNearKeyframes(
 	// extract near keyframes
 	near_keyframes->clear();
 	int pose_num = copy_keyposes_cloud_6d->size();
-	CHECK_LE(pose_num, robots[id_].keyframe_cloud_array.size());
+	CHECK_LE(pose_num, (int)robots[id_].keyframe_cloud_array.size());
 	for(int i = -search_num; i <= search_num; ++i)
 	{
 		int key_near = key + i;
@@ -343,7 +342,7 @@ void distributedMapping::performInterLoopClosure()
 		<< loop_robot0 << "]-[" << loop_key0 << "][" << inter_robot_loop_ptr-1 << "] and ["
 		<< loop_robot1 << "]-[" << loop_key1 << "][" << matching_result.first << "]." << endl;
 
-	dcl_slam::loop_info inter_loop_candidate;
+	dcl_slam::msg::LoopInfo inter_loop_candidate;
 	inter_loop_candidate.robot0 = loop_robot0;
 	inter_loop_candidate.robot1 = loop_robot1;
 	inter_loop_candidate.index0 = loop_key0;
@@ -355,9 +354,9 @@ void distributedMapping::performInterLoopClosure()
 	}
 	else // fill filtered pointcloud
 	{
-		CHECK_LT(loop_key0, keyposes_cloud_6d->size());
-		CHECK_LT(loop_key0, robots[loop_robot0].keyframe_cloud_array.size());
-		
+		CHECK_LT(loop_key0, (int)keyposes_cloud_6d->size());
+		CHECK_LT(loop_key0, (int)robots[loop_robot0].keyframe_cloud_array.size());
+
 		inter_loop_candidate.noise = 888.0;
 		pcl::PointCloud<PointPose3D>::Ptr scan_cloud(new pcl::PointCloud<PointPose3D>());
 		pcl::PointCloud<PointPose3D>::Ptr scan_cloud_ds(new pcl::PointCloud<PointPose3D>());
@@ -367,7 +366,7 @@ void distributedMapping::performInterLoopClosure()
 		pcl::toROSMsg(*scan_cloud_ds, inter_loop_candidate.scan_cloud);
 		inter_loop_candidate.pose0 = gtsamPoseToTransform(pclPointTogtsamPose3(keyposes_cloud_6d->points[loop_key0]));
 	}
-	robots[id_].pub_loop_info.publish(inter_loop_candidate);
+	robots[id_].pub_loop_info->publish(inter_loop_candidate);
 }
 
 void distributedMapping::performExternLoopClosure()
@@ -379,7 +378,7 @@ void distributedMapping::performExternLoopClosure()
 	}
 
 	// extract loop for verification
-	dcl_slam::loop_info inter_loop = loop_closures_candidates.front();
+	dcl_slam::msg::LoopInfo inter_loop = loop_closures_candidates.front();
 	loop_closures_candidates.pop_front();
 
 	auto loop_symbol0 = Symbol('a'+inter_loop.robot0, inter_loop.index0);
@@ -390,12 +389,12 @@ void distributedMapping::performExternLoopClosure()
 	if (find_key_indexes0->second.chr() == loop_symbol1.chr() ||
 		find_key_indexes1->second.chr() == loop_symbol0.chr())
 	{
-		ROS_DEBUG("\033[1;33m[LoopClosure] Loop has added. Skip.\033[0m");
+		RCLCPP_DEBUG(nh->get_logger(), "\033[1;33m[LoopClosure] Loop has added. Skip.\033[0m");
 		return;
 	}
 
 	// fail safe
-	if (initial_values->size() < history_keyframe_search_num_*2 || initial_values->size() <= inter_loop.index1)
+	if (initial_values->size() < (size_t)history_keyframe_search_num_*2 || initial_values->size() <= (size_t)inter_loop.index1)
 	{
 		loop_closures_candidates.push_back(inter_loop);
 		return;
@@ -405,9 +404,9 @@ void distributedMapping::performExternLoopClosure()
 	LOG(INFO) << "[performExternLoopClosure<" << id_ << ">] Loop: "
 		<< inter_loop.robot0 << " " << inter_loop.index0 << " "
 		<< inter_loop.robot1 << " " << inter_loop.index1 << endl;
-	
+
 	// get initial pose
-	CHECK_LT(inter_loop.index1, initial_values->size());
+	CHECK_LT((size_t)inter_loop.index1, initial_values->size());
 	double initial_yaw_;
 	if (descriptor_type_num_ == DescriptorType::LidarIris)
 	{
@@ -419,7 +418,7 @@ void distributedMapping::performExternLoopClosure()
 	}
 	if(initial_yaw_ > M_PI)
 		initial_yaw_ -= 2*M_PI;
-	
+
 	auto initial_loop_pose0 = initial_values->at<Pose3>(loop_symbol1);
 
 	auto loop_pose0 = Pose3(
@@ -447,38 +446,38 @@ void distributedMapping::performExternLoopClosure()
 	// safe check for cloud
 	if (scan_cloud_ds->size() < 300 || map_cloud_ds->size() < 1000)
 	{
-		ROS_WARN("keyFrameCloud too little points 2");
+		RCLCPP_WARN(nh->get_logger(), "keyFrameCloud too little points 2");
 		return;
 	}
 	if (!scan_cloud_ds->is_dense || !map_cloud_ds->is_dense)
 	{
-		ROS_WARN("keyFrameCloud is not dense");
+		RCLCPP_WARN(nh->get_logger(), "keyFrameCloud is not dense");
 		return;
 	}
 
 	// publish cloud
-	if(pub_scan_of_scan2map.getNumSubscribers() != 0)
+	if(pub_scan_of_scan2map->get_subscription_count() != 0)
 	{
-		sensor_msgs::PointCloud2 scan_cloud_msg;
+		sensor_msgs::msg::PointCloud2 scan_cloud_msg;
 		pcl::toROSMsg(*scan_cloud_ds, scan_cloud_msg);
-		scan_cloud_msg.header.stamp = ros::Time::now();
+		scan_cloud_msg.header.stamp = nh->now();
 		scan_cloud_msg.header.frame_id = world_frame_;
-		pub_scan_of_scan2map.publish(scan_cloud_msg);
+		pub_scan_of_scan2map->publish(scan_cloud_msg);
 	}
-	if(pub_map_of_scan2map.getNumSubscribers() != 0)
+	if(pub_map_of_scan2map->get_subscription_count() != 0)
 	{
-		sensor_msgs::PointCloud2 map_cloud_msg;
+		sensor_msgs::msg::PointCloud2 map_cloud_msg;
 		pcl::toROSMsg(*map_cloud_ds, map_cloud_msg);
-		map_cloud_msg.header.stamp = ros::Time::now();
+		map_cloud_msg.header.stamp = nh->now();
 		map_cloud_msg.header.frame_id = world_frame_;
-		pub_map_of_scan2map.publish(map_cloud_msg);
+		pub_map_of_scan2map->publish(map_cloud_msg);
 	}
 
 	/*** calculate transform using icp ***/
 	// ICP Settings
 	static pcl::IterativeClosestPoint<PointPose3D, PointPose3D> icp;
 	icp.setMaxCorrespondenceDistance(30);
-	icp.setMaximumIterations(100);	
+	icp.setMaximumIterations(100);
 	icp.setTransformationEpsilon(1e-6);
 	icp.setEuclideanFitnessEpsilon(1e-6);
 	icp.setRANSACIterations(ransac_maximum_iteration_);
@@ -493,7 +492,7 @@ void distributedMapping::performExternLoopClosure()
 
 	/*** verification using RANSAC ***/
 	// initial matching
-	boost::shared_ptr<pcl::Correspondences> correspondences(new pcl::Correspondences);
+	pcl::CorrespondencesPtr correspondences(new pcl::Correspondences);
 	pcl::registration::CorrespondenceEstimation<PointPose3D, PointPose3D> correspondence_estimation;
 	correspondence_estimation.setInputCloud(correct_scan_cloud_ds);
 	correspondence_estimation.setInputTarget(map_cloud_ds);
@@ -512,25 +511,25 @@ void distributedMapping::performExternLoopClosure()
 	// check if pass RANSAC outlier threshold
 	if(new_correspondences.size() < ransac_threshold_*correspondences->size())
 	{
-		ROS_DEBUG("\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] RANSAC failed (%.2f < %.2f). Reject.\033[0m",
+		RCLCPP_DEBUG(nh->get_logger(), "\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] RANSAC failed (%.2f < %.2f). Reject.\033[0m",
 			id_, inter_loop.robot0, inter_loop.index0, inter_loop.robot1, inter_loop.index1,
 			new_correspondences.size()*1.0/correspondences->size()*1.0, ransac_threshold_);
 		LOG(INFO) << "[InterLoop<" << id_ << ">] RANSAC failed ("
-			<< new_correspondences.size()*1.0/correspondences->size()*1.0 << " < " 
+			<< new_correspondences.size()*1.0/correspondences->size()*1.0 << " < "
 			<< ransac_threshold_ << "). Reject." << endl;
 		return;
 	}
 	// check if pass ICP fitness score
 	if(icp.hasConverged() == false || inter_loop.noise > fitness_score_threshold_*2)
 	{
-		ROS_DEBUG("\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] ICP failed (%.2f > %.2f). Reject.\033[0m",
+		RCLCPP_DEBUG(nh->get_logger(), "\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] ICP failed (%.2f > %.2f). Reject.\033[0m",
 			id_, inter_loop.robot0, inter_loop.index0, inter_loop.robot1, inter_loop.index1,
 			inter_loop.noise, fitness_score_threshold_*2);
 		LOG(INFO) << "[InterLoop<" << id_ << ">] ICP failed ("
 			<< inter_loop.noise << " > " << fitness_score_threshold_*2 << "). Reject." << endl;
 		return;
 	}
-	ROS_DEBUG("\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] inlier (%.2f < %.2f) fitness (%.2f < %.2f). Add.\033[0m",
+	RCLCPP_DEBUG(nh->get_logger(), "\033[1;35m[InterLoop<%d>] [%d][%d]-[%d][%d] inlier (%.2f < %.2f) fitness (%.2f < %.2f). Add.\033[0m",
 		id_, inter_loop.robot0, inter_loop.index0, inter_loop.robot1, inter_loop.index1,
 		new_correspondences.size()*1.0/correspondences->size()*1.0, ransac_threshold_,
 		inter_loop.noise, fitness_score_threshold_*2);
@@ -542,7 +541,7 @@ void distributedMapping::performExternLoopClosure()
 	// get pose transformation
 	auto icp_final_tf = Pose3(icp.getFinalTransformation().cast<double>());
 	auto pose_from = icp_final_tf * loop_pose0;
-    auto pose_to = loop_pose1;
+	auto pose_to = loop_pose1;
 
 	inter_loop.pose1 = gtsamPoseToTransform(pclPointTogtsamPose3(keyposes_cloud_6d->points[inter_loop.index1]));
 	if(inter_loop.robot0 > inter_loop.robot1) // the first robot always set to the lower id
@@ -559,7 +558,7 @@ void distributedMapping::performExternLoopClosure()
 
 	// get noise model
 	Vector Vector6(6);
-	Vector6 << inter_loop.noise, inter_loop.noise, inter_loop.noise, inter_loop.noise, 
+	Vector6 << inter_loop.noise, inter_loop.noise, inter_loop.noise, inter_loop.noise,
 		inter_loop.noise, inter_loop.noise;
 	noiseModel::Diagonal::shared_ptr loop_noise = noiseModel::Diagonal::Variances(Vector6);
 	// add factor
@@ -590,7 +589,7 @@ void distributedMapping::performExternLoopClosure()
 	robot_local_map.addTransform(*new_factor, covariance_matrix);
 
 	// publish loop closure
-	robots[id_].pub_loop_info.publish(inter_loop);
+	robots[id_].pub_loop_info->publish(inter_loop);
 	loop_indexes.emplace(make_pair(loop_symbol0, loop_symbol1));
 	loop_indexes.emplace(make_pair(loop_symbol1, loop_symbol0));
 }
@@ -603,7 +602,7 @@ void distributedMapping::loopFindGlobalNearKeyframes(
 	// extract near keyframes
 	near_keyframes->clear();
 	int pose_num = initial_values->size();
-	CHECK_LE(pose_num, robots[id_].keyframe_cloud_array.size());
+	CHECK_LE(pose_num, (int)robots[id_].keyframe_cloud_array.size());
 	int add_num = 0;
 	for(int i = -search_num; i <= search_num*2; ++i)
 	{
@@ -617,7 +616,7 @@ void distributedMapping::loopFindGlobalNearKeyframes(
 		{
 			continue;
 		}
-		
+
 		*near_keyframes += *transformPointCloud(robots[id_].keyframe_cloud_array[key_near],
 			initial_values->at<Pose3>(Symbol('a'+id_, key_near)));
 		add_num++;
@@ -641,7 +640,7 @@ void distributedMapping::updatePoseEstimateFromNeighbor(
 	if(pose_estimates_from_neighbors.find(rid) != pose_estimates_from_neighbors.end())
 	{
 		// update pose
-		if(pose_estimates_from_neighbors.at(rid).trajectory_poses.find(key) != 
+		if(pose_estimates_from_neighbors.at(rid).trajectory_poses.find(key) !=
 			pose_estimates_from_neighbors.at(rid).trajectory_poses.end())
 		{
 			pose_estimates_from_neighbors.at(rid).trajectory_poses.at(key) = trajectory_pose;
@@ -679,9 +678,9 @@ void distributedMapping::loopClosureThread()
 		return;
 	}
 
-	ros::Rate rate(1.0/loop_closure_process_interval_);
+	rclcpp::Rate rate(1.0/loop_closure_process_interval_);
 
-	while(ros::ok())
+	while(rclcpp::ok())
 	{
 		rate.sleep();
 

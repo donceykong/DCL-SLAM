@@ -1,15 +1,15 @@
 #include "distributedMapping.h"
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
-	class distributedMapping: handle message callback 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
+	class distributedMapping: handle message callback
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void distributedMapping::globalDescriptorHandler(
-	const dcl_slam::global_descriptorConstPtr& msg,
+	const dcl_slam::msg::GlobalDescriptor::ConstSharedPtr& msg,
 	int& id)
 {
 	// save timestamp
 	robots[id].time_cloud_input_stamp = msg->header.stamp;
-	robots[id].time_cloud_input = robots[id].time_cloud_input_stamp.toSec();
+	robots[id].time_cloud_input = rclcpp::Time(robots[id].time_cloud_input_stamp).seconds();
 
 	// save descriptors
 	LOG(INFO) << "[globalDescriptorHandler(" << id << ")]" <<
@@ -19,7 +19,7 @@ void distributedMapping::globalDescriptorHandler(
 }
 
 void distributedMapping::optStateHandler(
-	const std_msgs::Int8ConstPtr& msg,
+	const std_msgs::msg::Int8::ConstSharedPtr& msg,
 	int& id)
 {
 	neighbors_started_optimization[id] = (OptimizerState)msg->data <= OptimizerState::Start;
@@ -32,14 +32,14 @@ void distributedMapping::optStateHandler(
 }
 
 void distributedMapping::rotationStateHandler(
-	const std_msgs::Int8ConstPtr& msg,
+	const std_msgs::msg::Int8::ConstSharedPtr& msg,
 	int& id)
 {
 	neighbors_rotation_estimate_finished[id] = msg->data;
 }
 
 void distributedMapping::poseStateHandler(
-	const std_msgs::Int8ConstPtr& msg,
+	const std_msgs::msg::Int8::ConstSharedPtr& msg,
 	int& id)
 {
 	neighbors_pose_estimate_finished[id] = msg->data;
@@ -47,7 +47,7 @@ void distributedMapping::poseStateHandler(
 }
 
 void distributedMapping::neighborRotationHandler(
-	const dcl_slam::neighbor_estimateConstPtr& msg,
+	const dcl_slam::msg::NeighborEstimate::ConstSharedPtr& msg,
 	int& id)
 {
 	if(msg->receiver_id != id_ || optimizer_state != OptimizerState::RotationEstimation)
@@ -57,7 +57,7 @@ void distributedMapping::neighborRotationHandler(
 
 	/*** prepare for optimization ***/
 	// update neighbor roatation estimates
-	for(int i = 0; i < msg->pose_id.size(); i++)
+	for(int i = 0; i < (int)msg->pose_id.size(); i++)
 	{
 		Symbol symbol((id + 'a'), msg->pose_id[i]);
 		if(!use_pcm_ || other_robot_keys_for_optimization.find(symbol.key()) != other_robot_keys_for_optimization.end())
@@ -70,7 +70,7 @@ void distributedMapping::neighborRotationHandler(
 		}
 		else
 		{
-			ROS_DEBUG("Stop optimization<%d>. Key %d %d doesn't exist.", id_, symbol.chr(), symbol.index());
+			RCLCPP_DEBUG(nh->get_logger(), "Stop optimization<%d>. Key %d %d doesn't exist.", id_, symbol.chr(), symbol.index());
 			abortOptimization(false);
 		}
 	}
@@ -81,7 +81,8 @@ void distributedMapping::neighborRotationHandler(
 		optimizer->updateNeighboringRobotInitialized(char(id + 'a'), msg->initialized);
 		neighbors_rotation_estimate_finished[id] = msg->estimation_done;
 	}
-	ROS_DEBUG("neighborRotationHandler<%d> from robot %d done? %d (%d/%d]", id_, id, msg->estimation_done,
+	RCLCPP_DEBUG(nh->get_logger(), "neighborRotationHandler<%d> from robot %d done? %d (%zu/%zu]",
+		id_, id, msg->estimation_done,
 		optimizer->getNeighboringRobotsInit().size(), optimization_order.size() - 1);
 
 	/*** perform rotation optimization ***/
@@ -100,7 +101,7 @@ void distributedMapping::neighborRotationHandler(
 			}
 			catch(const std::exception& ex)
 			{
-				ROS_WARN("Stopping rotation optimization<%d> : %s.", id_, ex.what());
+				RCLCPP_WARN(nh->get_logger(), "Stopping rotation optimization<%d> : %s.", id_, ex.what());
 				abortOptimization(true);
 			}
 
@@ -111,13 +112,13 @@ void distributedMapping::neighborRotationHandler(
 				rotation_estimate_finished = true;
 				estimation_done = true;
 			}
-			ROS_DEBUG("--->Rotation estimation<%d> iter:[%d/%d] change:%.4f.", id_,
+			RCLCPP_DEBUG(nh->get_logger(), "--->Rotation estimation<%d> iter:[%d/%d] change:%.4f.", id_,
 				current_rotation_estimate_iteration, optmization_maximum_iteration_, optimizer->latestChange());
 		}
 
 		// check neigbors rotation optimization state
 		bool send_flag = estimation_done;
-		for(int i = 0; i < optimization_order.size(); i++)
+		for(int i = 0; i < (int)optimization_order.size(); i++)
 		{
 			int other_robot = optimization_order[i];
 			if(!neighbors_rotation_estimate_finished[other_robot] && other_robot != id_)
@@ -150,7 +151,7 @@ void distributedMapping::neighborRotationHandler(
 			}
 			// send rotation estimate
 			int publish_flag = false;
-			for(int i = 0; i < optimization_order.size(); i++)
+			for(int i = 0; i < (int)optimization_order.size(); i++)
 			{
 				int other_robot = optimization_order[i];
 				if(other_robot == id_)
@@ -164,7 +165,7 @@ void distributedMapping::neighborRotationHandler(
 					robots[other_robot].estimate_msg.initialized = optimizer->isRobotInitialized();
 					robots[other_robot].estimate_msg.receiver_id = other_robot;
 					robots[other_robot].estimate_msg.estimation_done = estimation_done;
-					robots[id_].pub_neighbor_rotation_estimates.publish(robots[other_robot].estimate_msg);
+					robots[id_].pub_neighbor_rotation_estimates->publish(robots[other_robot].estimate_msg);
 				}
 			}
 
@@ -173,12 +174,12 @@ void distributedMapping::neighborRotationHandler(
 		}
 		// send rotation optimization state
 		state_msg.data = estimation_done? 1:0;
-		robots[id_].pub_rotation_estimate_state.publish(state_msg);
+		robots[id_].pub_rotation_estimate_state->publish(state_msg);
 	}
 }
 
 void distributedMapping::neighborPoseHandler(
-	const dcl_slam::neighbor_estimateConstPtr& msg,
+	const dcl_slam::msg::NeighborEstimate::ConstSharedPtr& msg,
 	int& id)
 {
 	if(msg->receiver_id != id_ || optimizer_state != OptimizerState::PoseEstimation)
@@ -194,7 +195,7 @@ void distributedMapping::neighborPoseHandler(
 		neighbors_anchor_offset[id] = offset;
 	}
 	// update neighbor pose estimates
-	for(int i = 0; i < msg->pose_id.size(); i++)
+	for(int i = 0; i < (int)msg->pose_id.size(); i++)
 	{
 		if(neighbors_within_communication_range.find(id) != neighbors_within_communication_range.end())
 		{
@@ -213,7 +214,8 @@ void distributedMapping::neighborPoseHandler(
 		neighbors_estimation_done[id] = msg->estimation_done;
 		neighbors_pose_estimate_finished[id] = msg->estimation_done;
 	}
-	ROS_DEBUG("neighborPoseHandler<%d> from robot %d, done? %d [%d/%d]", id_, id, msg->estimation_done,
+	RCLCPP_DEBUG(nh->get_logger(), "neighborPoseHandler<%d> from robot %d, done? %d [%zu/%zu]",
+		id_, id, msg->estimation_done,
 		optimizer->getNeighboringRobotsInit().size(), optimization_order.size() - 1);
 
 	/*** perform pose estimation ***/
@@ -231,7 +233,7 @@ void distributedMapping::neighborPoseHandler(
 			}
 			catch(const std::exception& ex)
 			{
-				ROS_WARN("Stopping pose optimization<%d> : %s.",id_,ex.what());
+				RCLCPP_WARN(nh->get_logger(), "Stopping pose optimization<%d> : %s.",id_,ex.what());
 				abortOptimization(true);
 			}
 
@@ -242,7 +244,7 @@ void distributedMapping::neighborPoseHandler(
 				pose_estimate_finished = true;
 				estimation_done = true;
 			}
-			ROS_DEBUG("--->Pose estimation<%d> iter:[%d/%d] change:%.4f.", id_,
+			RCLCPP_DEBUG(nh->get_logger(), "--->Pose estimation<%d> iter:[%d/%d] change:%.4f.", id_,
 				current_pose_estimate_iteration, optmization_maximum_iteration_, optimizer->latestChange());
 
 			// extract anchor offset
@@ -251,10 +253,10 @@ void distributedMapping::neighborPoseHandler(
 			anchor_offset = anchor_point - (optimizer->currentEstimate().at<Pose3>(first_key).translation() +
 				Point3(optimizer->linearizedPoses().at(first_key).tail(3)));
 		}
-		
+
 		// check neigbors rotation optimization state
 		bool send_flag = estimation_done;
-		for(int i = 0; i < optimization_order.size(); i++)
+		for(int i = 0; i < (int)optimization_order.size(); i++)
 		{
 			int other_robot = optimization_order[i];
 			if(!neighbors_pose_estimate_finished[other_robot] && other_robot != id_)
@@ -287,7 +289,7 @@ void distributedMapping::neighborPoseHandler(
 			}
 			// send pose estimate
 			bool publish_flag = false;
-			for(int i = 0; i < optimization_order.size(); i++)
+			for(int i = 0; i < (int)optimization_order.size(); i++)
 			{
 				int other_robot = optimization_order[i];
 				if(other_robot == id_)
@@ -300,12 +302,12 @@ void distributedMapping::neighborPoseHandler(
 				{
 					for(int i = 0; i < 3; i++)
 					{
-						robots[other_robot].estimate_msg.anchor_offset.push_back(anchor_offset.vector()[i]);
+						robots[other_robot].estimate_msg.anchor_offset.push_back(anchor_offset(i));
 					}
 					robots[other_robot].estimate_msg.initialized = optimizer->isRobotInitialized();
 					robots[other_robot].estimate_msg.receiver_id = other_robot;
 					robots[other_robot].estimate_msg.estimation_done = estimation_done;
-					robots[id_].pub_neighbor_pose_estimates.publish(robots[other_robot].estimate_msg);
+					robots[id_].pub_neighbor_pose_estimates->publish(robots[other_robot].estimate_msg);
 				}
 			}
 			// send pose optimization state
@@ -314,24 +316,24 @@ void distributedMapping::neighborPoseHandler(
 		}
 		// send optimization state
 		state_msg.data = estimation_done? 1:0;
-		robots[id_].pub_pose_estimate_state.publish(state_msg);
+		robots[id_].pub_pose_estimate_state->publish(state_msg);
 	}
 }
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 	class distributedMapping: saving keyframe API
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void distributedMapping::performDistributedMapping(
 	const Pose3& pose_to,
 	const pcl::PointCloud<PointPose3D>::Ptr frame_to,
-	const ros::Time& timestamp)
+	const rclcpp::Time& timestamp)
 {
 	// save keyframe cloud
 	pcl::copyPointCloud(*frame_to, *robots[id_].keyframe_cloud);
 	robots[id_].keyframe_cloud_array.push_back(*robots[id_].keyframe_cloud);
 	// save timestamp
 	robots[id_].time_cloud_input_stamp = timestamp;
-	robots[id_].time_cloud_input = timestamp.toSec();
+	robots[id_].time_cloud_input = rclcpp::Time(timestamp).seconds();
 
 	// add piror factor
 	Pose3 new_pose_to;
@@ -364,7 +366,7 @@ void distributedMapping::performDistributedMapping(
 		auto pose_increment = pose_from.between(pose_to);
 		Symbol previous_symbol = Symbol('a'+id_, poses_num - 1);
 		Matrix covariance = odometry_noise->covariance();
-		
+
 		// add odometry factor to graph
 		NonlinearFactor::shared_ptr factor(new BetweenFactor<Pose3>(
 			previous_symbol, current_symbol, pose_increment, odometry_noise));
@@ -391,7 +393,6 @@ void distributedMapping::performDistributedMapping(
 	}
 
 	// optimizing
-	// isam2_graph.print("GTSAM Graph:\n");
 	isam2->update(isam2_graph, isam2_initial_values);
 	isam2_graph.resize(0);
 	isam2_initial_values.clear();
@@ -446,7 +447,7 @@ bool distributedMapping::saveFrame(
 	float yaw = pose_increment.rotation().yaw();
 
 	// select keyframe
-	if(abs(roll) < keyframe_angle_threshold_ && abs(pitch) < keyframe_angle_threshold_ && 
+	if(abs(roll) < keyframe_angle_threshold_ && abs(pitch) < keyframe_angle_threshold_ &&
 		abs(yaw) < keyframe_angle_threshold_ && sqrt(x*x + y*y + z*z) < keyframe_distance_threshold_)
 	{
 		return false;
@@ -458,13 +459,14 @@ bool distributedMapping::saveFrame(
 void distributedMapping::updateLocalPath(
 	const PointPose6D& pose)
 {
-	static geometry_msgs::PoseStamped pose_stamped_msg;
-	pose_stamped_msg.header.stamp = ros::Time::now();
+	static geometry_msgs::msg::PoseStamped pose_stamped_msg;
+	pose_stamped_msg.header.stamp = nh->now();
 	pose_stamped_msg.header.frame_id = world_frame_;
 	pose_stamped_msg.pose.position.x = pose.x;
 	pose_stamped_msg.pose.position.y = pose.y;
 	pose_stamped_msg.pose.position.z = pose.z;
-	tf::Quaternion q = tf::createQuaternionFromRPY(pose.roll, pose.pitch, pose.yaw);
+	tf2::Quaternion q;
+	q.setRPY(pose.roll, pose.pitch, pose.yaw);
 	pose_stamped_msg.pose.orientation.x = q.x();
 	pose_stamped_msg.pose.orientation.y = q.y();
 	pose_stamped_msg.pose.orientation.z = q.z();
@@ -505,11 +507,10 @@ bool distributedMapping::updatePoses()
 			keyposes_cloud_6d->points[index].roll = pose.rotation().roll();
 			keyposes_cloud_6d->points[index].pitch = pose.rotation().pitch();
 			keyposes_cloud_6d->points[index].yaw = pose.rotation().yaw();
-			
 
 			updateLocalPath(keyposes_cloud_6d->points[index]);
 		}
-		
+
 		intra_robot_loop_close_flag = false;
 		return_value = true;
 		LOG(INFO) << "updatePoses:[" << id_ << "]." << endl;
@@ -544,9 +545,6 @@ void distributedMapping::makeDescriptors()
 	cloud_for_decript_ds->clear();
 	if(sensor_ == LiDARType::LIVOX)
 	{
-		// pcl::PointCloud<PointPose3D>::Ptr multiKeyFrameCloud(new pcl::PointCloud<PointPose3D>());
-		// loopFindNearKeyframes(multiKeyFrameCloud, initial_values->size() - 1, history_keyframe_search_num_);
-		// downsample_filter_for_descriptor.setInputCloud(multiKeyFrameCloud);
 		downsample_filter_for_descriptor.setInputCloud(robots[id_].keyframe_cloud);
 	}
 	else
@@ -565,45 +563,56 @@ void distributedMapping::makeDescriptors()
 	global_descriptor_msg.index = initial_values->size()-1;
 	global_descriptor_msg.header.stamp = robots[id_].time_cloud_input_stamp;
 	// publish message
-	robots[id_].pub_descriptors.publish(global_descriptor_msg);
+	robots[id_].pub_descriptors->publish(global_descriptor_msg);
 }
 
 void distributedMapping::publishPath()
 {
 	// publish path
-	if(pub_global_path.getNumSubscribers() != 0)
+	if(pub_global_path->get_subscription_count() != 0)
 	{
 		global_path.header.stamp = robots[id_].time_cloud_input_stamp;
 		global_path.header.frame_id = world_frame_;
-		pub_global_path.publish(global_path);
+		pub_global_path->publish(global_path);
 	}
 
-	if(pub_local_path.getNumSubscribers() != 0)
+	if(pub_local_path->get_subscription_count() != 0)
 	{
 		local_path.header.stamp = robots[id_].time_cloud_input_stamp;
 		local_path.header.frame_id = robots[id_].odom_frame_;
-		pub_local_path.publish(local_path);
+		pub_local_path->publish(local_path);
 	}
 }
 
 void distributedMapping::publishTransformation(
-	const ros::Time& timestamp)
+	const rclcpp::Time& timestamp)
 {
-	static tf::TransformBroadcaster world_to_odom_tf_broadcaster;
 	static Symbol first_key((id_+'a'), 0);
 
 	Pose3 first_pose = initial_values->at<Pose3>(first_key);
 	Pose3 old_first_pose = robots[id_].piror_odom;
 	Pose3 pose_between = first_pose * old_first_pose.inverse();
 
-	tf::Transform world_to_odom = tf::Transform(tf::createQuaternionFromRPY(
-		pose_between.rotation().roll(), pose_between.rotation().pitch(), pose_between.rotation().yaw()),
-		tf::Vector3(pose_between.translation().x(), pose_between.translation().y(), pose_between.translation().z()));
+	geometry_msgs::msg::TransformStamped transform_stamped;
+	transform_stamped.header.stamp = timestamp;
+	transform_stamped.header.frame_id = world_frame_;
+	transform_stamped.child_frame_id = robots[id_].odom_frame_;
 
-	world_to_odom_tf_broadcaster.sendTransform(tf::StampedTransform(world_to_odom, timestamp, world_frame_, robots[id_].odom_frame_));
+	transform_stamped.transform.translation.x = pose_between.translation().x();
+	transform_stamped.transform.translation.y = pose_between.translation().y();
+	transform_stamped.transform.translation.z = pose_between.translation().z();
+
+	tf2::Quaternion q;
+	q.setRPY(pose_between.rotation().roll(), pose_between.rotation().pitch(), pose_between.rotation().yaw());
+	transform_stamped.transform.rotation.x = q.x();
+	transform_stamped.transform.rotation.y = q.y();
+	transform_stamped.transform.rotation.z = q.z();
+	transform_stamped.transform.rotation.w = q.w();
+
+	tf_broadcaster_.sendTransform(transform_stamped);
 }
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 	class distributedMapping: distributed mapping
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 bool distributedMapping::startOptimizationCondition()
@@ -649,7 +658,7 @@ void distributedMapping::updateOptimizer()
 	}
 	// first robot always have prior
 	prior_owner = robot_pair.first;
-	ROS_DEBUG("priorOwner<%d> %d",id_, prior_owner);
+	RCLCPP_DEBUG(nh->get_logger(), "priorOwner<%d> %d",id_, prior_owner);
 	if(robot_pair.first == id_)
 	{
 		static Key prior_key = Symbol('a'+id_, 0);
@@ -689,7 +698,7 @@ void distributedMapping::outliersFiltering()
 	{
 		measurements_accepted_num = 0;
 		measurements_rejected_num = 0;
-		// perform pairwise consistency maximization for each pair robot 
+		// perform pairwise consistency maximization for each pair robot
 		for(const auto& neighbor : neighbors_within_communication_range)
 		{
 			if(neighbor == id_ || pose_estimates_from_neighbors.find(neighbor) == pose_estimates_from_neighbors.end())
@@ -716,7 +725,7 @@ void distributedMapping::outliersFiltering()
 			auto inter_robot_measurements = robot_measurements::InterRobotMeasurements(
 				loop_closures_transforms, optimizer->robotName(), (char)neighbor + 97);
 
-			// local trajectory 
+			// local trajectory
 			auto local_info = robot_measurements::RobotLocalMap(
 				pose_estimates_from_neighbors.at(id_), robot_local_map.getTransforms(), robot_local_map.getLoopClosures());
 
@@ -735,7 +744,7 @@ void distributedMapping::outliersFiltering()
 			std::vector<int> rejected_loopclosure_ids;
 			rejected_loopclosure_ids.reserve(1000);
 			std::set<std::pair<Key, Key>> accepted_key_pairs, rejected_key_pairs;
-			for(int i = 0; i < loopclosures_ids.size(); i++)
+			for(int i = 0; i < (int)loopclosures_ids.size(); i++)
 			{
 				if(distributed_pcm::DistributedPCM::isloopclosureToBeRejected(max_clique, loopclosures_ids[i],
 					loop_closures_transforms, inter_robot_measurements.getLoopClosures(), optimizer))
@@ -779,8 +788,6 @@ void distributedMapping::outliersFiltering()
 				{
 					char robot0 = symbolChr(keys.at(0));
 					char robot1 = symbolChr(keys.at(1));
-					int index0 = symbolIndex(keys.at(0));
-					int index1 = symbolIndex(keys.at(1));
 					if(robot0 != robot1)
 					{
 						new_loopclosure_ids.push_back(i);
@@ -808,8 +815,8 @@ void distributedMapping::outliersFiltering()
 				rejected_keys.insert(rejected_pair);
 			}
 
-			ROS_DEBUG("outliersFiltering<%d>, other=%d, max clique size=%d, removed=%d", id_, neighbor,
-				max_clique.size(), max_clique_info.second);
+			RCLCPP_DEBUG(nh->get_logger(), "outliersFiltering<%d>, other=%d, max clique size=%zu, removed=%d",
+				id_, neighbor, max_clique.size(), max_clique_info.second);
 		}
 	}
 }
@@ -860,7 +867,7 @@ void distributedMapping::computeOptimizationOrder()
 	}
 
 	in_order = false;
-	for(int i = 0; i < optimization_order.size(); i++)
+	for(int i = 0; i < (int)optimization_order.size(); i++)
 	{
 		if(optimization_order[i] == id_)
 		{
@@ -876,7 +883,7 @@ void distributedMapping::initializePoseGraphOptimization()
 
 	// fliter outlier with distributed PCM method
 	outliersFiltering();
-	
+
 	// ordering
 	computeOptimizationOrder();
 
@@ -893,7 +900,7 @@ bool distributedMapping::rotationEstimationStoppingBarrier()
 	// check neighbor state
 	bool in_turn = true;
 	neighboring_robots = optimizer->getNeighboringChars();
-	for(int i = 0; i < optimization_order.size(); i++)
+	for(int i = 0; i < (int)optimization_order.size(); i++)
 	{
 		if(optimization_order[i] != id_ &&
 			neighboring_robots.find((char)(optimization_order[i] + 'a')) != neighboring_robots.end())
@@ -926,7 +933,7 @@ bool distributedMapping::rotationEstimationStoppingBarrier()
 			}
 		}
 		// send rotation estimate
-		for(int i = 0; i < optimization_order.size(); i++)
+		for(int i = 0; i < (int)optimization_order.size(); i++)
 		{
 			int other_robot = optimization_order[i];
 			if(other_robot == id_)
@@ -937,7 +944,7 @@ bool distributedMapping::rotationEstimationStoppingBarrier()
 			robots[other_robot].estimate_msg.initialized = optimizer->isRobotInitialized();
 			robots[other_robot].estimate_msg.receiver_id = other_robot;
 			robots[other_robot].estimate_msg.estimation_done = estimation_done;
-			robots[id_].pub_neighbor_rotation_estimates.publish(robots[other_robot].estimate_msg);
+			robots[id_].pub_neighbor_rotation_estimates->publish(robots[other_robot].estimate_msg);
 		}
 	}
 
@@ -954,12 +961,12 @@ bool distributedMapping::rotationEstimationStoppingBarrier()
 
 	// neighbors have finished rotation estimation
 	bool stop_rotation_estimation = rotation_estimate_finished;
-	for(int i = 0; i < optimization_order.size(); i++)
+	for(int i = 0; i < (int)optimization_order.size(); i++)
 	{
 		int otherRobot = optimization_order[i];
 		if(otherRobot != id_)
 		{
-			stop_rotation_estimation &= neighbors_rotation_estimate_finished[otherRobot] || 
+			stop_rotation_estimation &= neighbors_rotation_estimate_finished[otherRobot] ||
 				neighbor_state[otherRobot] > optimizer_state;
 		}
 	}
@@ -997,7 +1004,7 @@ void distributedMapping::removeInactiveNeighbors()
 	}
 	for(const auto& neighbor : removed_neighbors)
 	{
-		neighbors_within_communication_range.erase(neighbor);;
+		neighbors_within_communication_range.erase(neighbor);
 		neighbors_rotation_estimate_finished.erase(neighbor);
 		neighbors_pose_estimate_finished.erase(neighbor);
 		neighbors_estimation_done.erase(neighbor);
@@ -1005,7 +1012,7 @@ void distributedMapping::removeInactiveNeighbors()
 	}
 	if(neighbors_within_communication_range.empty())
 	{
-		ROS_DEBUG("Stop optimization<%d>, there are inactive neighbors.",id_);
+		RCLCPP_DEBUG(nh->get_logger(), "Stop optimization<%d>, there are inactive neighbors.",id_);
 		abortOptimization(false);
 	}
 }
@@ -1015,7 +1022,7 @@ void distributedMapping::failSafeCheck()
 	if(latest_change == optimizer->latestChange())
 	{
 		steps_without_change++;
-	} 
+	}
 	else
 	{
 		steps_without_change = 0;
@@ -1023,9 +1030,9 @@ void distributedMapping::failSafeCheck()
 	}
 
 	// wait enough time to receive data from neighbors
-	if(steps_without_change > fail_safe_steps_ * neighbors_within_communication_range.size())
+	if(steps_without_change > fail_safe_steps_ * (int)neighbors_within_communication_range.size())
 	{
-		ROS_DEBUG("No progress<%d>, Stop optimization", id_);
+		RCLCPP_DEBUG(nh->get_logger(), "No progress<%d>, Stop optimization", id_);
 		abortOptimization(false);
 	}
 }
@@ -1039,11 +1046,11 @@ void distributedMapping::initializePoseEstimation()
 		Key key = key_value.key;
 		// pick linear rotation estimate
 		VectorValues neighbor_estimate_rot_lin;
-		neighbor_estimate_rot_lin.insert(key,  optimizer->neighborsLinearizedRotationsAt(key));
+		neighbor_estimate_rot_lin.insert(key, optimizer->neighborsLinearizedRotationsAt(key));
 		// make a pose out of it
-		Values neighbor_rot_estimate = 
+		Values neighbor_rot_estimate =
 			InitializePose3::normalizeRelaxedRotations(neighbor_estimate_rot_lin);
-		Values neighbor_pose_estimate = 
+		Values neighbor_pose_estimate =
 			distributed_mapper::evaluation_utils::pose3WithZeroTranslation(neighbor_rot_estimate);
 		// store it
 		optimizer->updateNeighbor(key, neighbor_pose_estimate.at<Pose3>(key));
@@ -1064,10 +1071,9 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 {
 	// check neighbor state
 	bool in_turn = true;
-	// neighboring_robots = optimizer->getNeighboringChars();
-	for(int i = 0; i < optimization_order.size(); i++)
+	for(int i = 0; i < (int)optimization_order.size(); i++)
 	{
-		if(optimization_order[i] != id_ && 
+		if(optimization_order[i] != id_ &&
 			neighbors_within_communication_range.find(optimization_order[i]) != neighbors_within_communication_range.end())
 		{
 			in_turn &= (neighbor_state[optimization_order[i]] == OptimizerState::PoseEstimation);
@@ -1098,7 +1104,7 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 			}
 		}
 		// send pose estimate
-		for(int i = 0; i < optimization_order.size(); i++)
+		for(int i = 0; i < (int)optimization_order.size(); i++)
 		{
 			int other_robot = optimization_order[i];
 			if(other_robot == id_)
@@ -1106,14 +1112,14 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 				break;
 			}
 
-			for(int i = 0; i < 3; i++)
+			for(int j = 0; j < 3; j++)
 			{
-				robots[other_robot].estimate_msg.anchor_offset.push_back(anchor_offset.vector()[i]);
+				robots[other_robot].estimate_msg.anchor_offset.push_back(anchor_offset(j));
 			}
 			robots[other_robot].estimate_msg.initialized = optimizer->isRobotInitialized();
 			robots[other_robot].estimate_msg.receiver_id = other_robot;
 			robots[other_robot].estimate_msg.estimation_done = pose_estimate_finished;
-			robots[id_].pub_neighbor_pose_estimates.publish(robots[other_robot].estimate_msg);
+			robots[id_].pub_neighbor_pose_estimates->publish(robots[other_robot].estimate_msg);
 		}
 	}
 
@@ -1125,7 +1131,7 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 			(neighbor_state[neighbor] != OptimizerState::PoseEstimationInitialization) &&
 			(neighbor_state[neighbor] != OptimizerState::RotationEstimation);
 		all_finished_pose_estimation &= other_robot_finished;
-	} 
+	}
 	if(all_finished_pose_estimation)
 	{
 		return true;
@@ -1133,7 +1139,7 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 
 	// neighbors have finished pose estimation
 	bool stop_pose_estimation = pose_estimate_finished;
-	for(int i = 0; i < optimization_order.size(); i++)
+	for(int i = 0; i < (int)optimization_order.size(); i++)
 	{
 		int other_robot = optimization_order[i];
 		if(other_robot != id_)
@@ -1148,8 +1154,8 @@ bool distributedMapping::poseEstimationStoppingBarrier()
 void distributedMapping::updateGlobalPath(
 	const Pose3& pose)
 {
-	static geometry_msgs::PoseStamped pose_stamped_msg;
-	pose_stamped_msg.header.stamp = ros::Time::now();
+	static geometry_msgs::msg::PoseStamped pose_stamped_msg;
+	pose_stamped_msg.header.stamp = nh->now();
 	pose_stamped_msg.header.frame_id = world_frame_;
 	pose_stamped_msg.pose.position.x = pose.translation().x();
 	pose_stamped_msg.pose.position.y = pose.translation().y();
@@ -1180,7 +1186,7 @@ void distributedMapping::incrementalInitialGuessUpdate()
 			int robot0 = key0.chr();
 			int index1 = key1.index();
 			int robot1 = key1.chr();
-			if(!optimizer->currentEstimate().exists(key1) && (robot0 == robot1) && (index1 = index0 + 1))
+			if(!optimizer->currentEstimate().exists(key1) && (robot0 == robot1) && (index1 == index0 + 1))
 			{
 				// get previous pose
 				auto previous_pose = initial_values->at<Pose3>(key0);
@@ -1192,7 +1198,6 @@ void distributedMapping::incrementalInitialGuessUpdate()
 		}
 	}
 
-	
 	// aggregate estimates
 	global_path.poses.clear();
 	pcl::PointCloud<PointPose3D>::Ptr poses_3d_cloud(new pcl::PointCloud<PointPose3D>());
@@ -1213,21 +1218,21 @@ void distributedMapping::incrementalInitialGuessUpdate()
 		updateGlobalPath(pose);
 	}
 
-	if(pub_keypose_cloud.getNumSubscribers() != 0)
+	if(pub_keypose_cloud->get_subscription_count() != 0)
 	{
 		// publish global map
-		sensor_msgs::PointCloud2 keypose_cloud_msg;
+		sensor_msgs::msg::PointCloud2 keypose_cloud_msg;
 		pcl::toROSMsg(*poses_3d_cloud, keypose_cloud_msg);
-		keypose_cloud_msg.header.stamp = ros::Time::now();
+		keypose_cloud_msg.header.stamp = nh->now();
 		keypose_cloud_msg.header.frame_id = world_frame_;
-		pub_keypose_cloud.publish(keypose_cloud_msg);
+		pub_keypose_cloud->publish(keypose_cloud_msg);
 	}
 
-	if(pub_global_path.getNumSubscribers() != 0)
+	if(pub_global_path->get_subscription_count() != 0)
 	{
-		global_path.header.stamp = ros::Time::now();
+		global_path.header.stamp = nh->now();
 		global_path.header.frame_id = world_frame_;
-		pub_global_path.publish(global_path);
+		pub_global_path->publish(global_path);
 	}
 }
 
@@ -1255,38 +1260,37 @@ void distributedMapping::changeOptimizerState(
 	switch(state)
 	{
 		case OptimizerState::Idle:
-			ROS_DEBUG("<%d>Idle", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>Idle", id_);
 			break;
 		case OptimizerState::Start:
-			ROS_DEBUG("<%d>Start", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>Start", id_);
 			break;
 		case OptimizerState::Initialization:
-			ROS_DEBUG("<%d>Initialization", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>Initialization", id_);
 			break;
 		case OptimizerState::RotationEstimation:
-			ROS_DEBUG("<%d>RotationEstimation", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>RotationEstimation", id_);
 			break;
 		case OptimizerState::PoseEstimationInitialization:
-			ROS_DEBUG("<%d>PoseEstimationInitialization", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>PoseEstimationInitialization", id_);
 			break;
 		case OptimizerState::PoseEstimation:
-			ROS_DEBUG("<%d>PoseEstimation", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>PoseEstimation", id_);
 			break;
 		case OptimizerState::End:
-			ROS_DEBUG("<%d>End", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>End", id_);
 			break;
 		case OptimizerState::PostEndingCommunicationDelay:
-			ROS_DEBUG("<%d>PostEndingCommunicationDelay", id_);
+			RCLCPP_DEBUG(nh->get_logger(), "<%d>PostEndingCommunicationDelay", id_);
 			break;
 	}
 
 	optimizer_state = state;
 	state_msg.data = (int)optimizer_state;
-	robots[id_].pub_optimization_state.publish(state_msg);
+	robots[id_].pub_optimization_state->publish(state_msg);
 }
 
-void distributedMapping::run(
-	const ros::TimerEvent&)
+void distributedMapping::run()
 {
 	// update optimizer state
 	switch(optimizer_state)
@@ -1296,7 +1300,6 @@ void distributedMapping::run(
 			{
 				current_rotation_estimate_iteration = 0;
 				current_pose_estimate_iteration = 0;
-				// neighbors_within_communication_range.clear();
 				neighbors_rotation_estimate_finished.clear();
 				neighbors_pose_estimate_finished.clear();
 				neighbors_anchor_offset.clear();
@@ -1318,7 +1321,7 @@ void distributedMapping::run(
 				changeOptimizerState(OptimizerState::Idle);
 			}
 			state_msg.data = (int)optimizer_state;
-			robots[id_].pub_optimization_state.publish(state_msg);
+			robots[id_].pub_optimization_state->publish(state_msg);
 			break;
 
 		case OptimizerState::Start:

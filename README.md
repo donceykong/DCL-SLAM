@@ -37,9 +37,9 @@ The HD video of the demonstration of DCL-SLAM is avaliable at [BiliBili](https:/
   Then use wstool for fetching catkin dependencies:
   ```
   cd src
-  git clone https://github.com/zhongshp/DCL-SLAM.git
-  git clone https://github.com/zhongshp/DCL-LIO-SAM.git
-  git clone https://github.com/zhongshp/DCL-FAST-LIO.git
+  git clone git@github.com:donceykong/DCL-SLAM.git
+  git clone git@github.com:donceykong/DCL-FAST-LIO.git
+  git clone git@github.com:donceykong/DCL-LIO-SAM.git
   wstool init
   wstool merge DCL-SLAM/dependencies.rosinstall
   wstool update

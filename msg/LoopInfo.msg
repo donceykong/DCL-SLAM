@@ -1,5 +1,5 @@
 # Loop Info
-Header header
+std_msgs/Header header
 
 int32 robot0
 int32 robot1

@@ -407,13 +407,13 @@ std::pair<int, float> scan_context_descriptor::detectInterLoopClosureID(
 	{
 		result.first = min_index;
 		result.second = min_bias;
-		ROS_DEBUG("\033[1;33m[SC Loop<%d>] btn %d-%d and %d-%d. Dis: %.2f.\033[0m", id_,
+		RCLCPP_DEBUG(rclcpp::get_logger("dcl_slam"), "\033[1;33m[SC Loop<%d>] btn %d-%d and %d-%d. Dis: %.2f.\033[0m", id_,
 			polarcontext_indexs[cur_ptr].first, polarcontext_indexs[cur_ptr].second,
 			polarcontext_indexs[min_index].first, polarcontext_indexs[min_index].second, min_distance);
 	}
 	else
 	{
-		ROS_DEBUG("\033[1;33m[SC Not loop<%d>] btn %d-%d and %d-%d. Dis: %.2f.\033[0m", id_,
+		RCLCPP_DEBUG(rclcpp::get_logger("dcl_slam"), "\033[1;33m[SC Not loop<%d>] btn %d-%d and %d-%d. Dis: %.2f.\033[0m", id_,
 			polarcontext_indexs[cur_ptr].first, polarcontext_indexs[cur_ptr].second,
 			polarcontext_indexs[min_index].first, polarcontext_indexs[min_index].second, min_distance);
 	}

@@ -1,0 +1,127 @@
+# ROS2 parameter file for DCL-LIO-SAM + DCL-SLAM
+# Configured for S3E dataset (VLP-16, 3 robots: Alpha/Bob/Carol)
+"/**":
+  ros__parameters:
+    number_of_robots: 3
+
+    # DCL-SLAM parameters
+    dcl_slam.world_frame: "world"
+    dcl_slam.odom_frame: "odom"
+    dcl_slam.sensor: "velodyne"
+    dcl_slam.n_scan: 16
+    dcl_slam.onboard_cpu_cores_num: 8
+    dcl_slam.loop_closure_process_interval: 0.05
+    dcl_slam.map_publish_interval: 10.0
+    dcl_slam.mapping_process_interval: 0.1
+    dcl_slam.global_map_visualization_radius: 50.0
+    dcl_slam.keyframe_distance_threshold: 1.0
+    dcl_slam.keyframe_angle_threshold: 0.2
+    dcl_slam.global_optmization_enable: true
+    dcl_slam.use_between_noise: true
+    dcl_slam.optmization_maximum_iteration: 30
+    dcl_slam.use_pcm: true
+    dcl_slam.pcm_threshold: 0.5
+    dcl_slam.descript_leaf_size: 0.1
+    dcl_slam.map_leaf_size: 0.4
+    dcl_slam.intra_robot_loop_closure_enable: false
+    dcl_slam.inter_robot_loop_closure_enable: true
+    dcl_slam.descriptor_type: "LidarIris"
+    dcl_slam.knn_candidates: 6
+    dcl_slam.match_mode: 2
+    dcl_slam.descriptor_distance_threshold: 0.4
+    dcl_slam.exclude_recent_frame_num: 50
+    dcl_slam.search_radius: 30.0
+    dcl_slam.history_keyframe_search_num: 16
+    dcl_slam.fitness_score_threshold: 0.2
+    dcl_slam.ransac_maximum_iteration: 2000
+    dcl_slam.ransac_threshold: 0.3
+    dcl_slam.ransac_outlier_reject_threshold: 0.35
+
+    # LIO-SAM parameters
+    robot_id: "roboat"
+
+    # Topics (matching S3E bag: velodyne_points, imu/data)
+    lio_sam.pointCloudTopic: "velodyne_points"
+    lio_sam.imuTopic: "imu/data"
+    lio_sam.odomTopic: "odometry/imu"
+    lio_sam.gpsTopic: "odometry/gpsz"
+
+    # Frames
+    lio_sam.lidarFrame: "base_link"
+    lio_sam.baselinkFrame: "base_link"
+    lio_sam.odometryFrame: "odom"
+    lio_sam.mapFrame: "map"
+
+    # GPS Settings
+    lio_sam.useImuHeadingInitialization: true
+    lio_sam.useGpsElevation: false
+    lio_sam.gpsCovThreshold: 2.0
+    lio_sam.poseCovThreshold: 25.0
+
+    # Export settings
+    lio_sam.savePCD: false
+    lio_sam.savePCDDirectory: "/Downloads/LOAM/"
+
+    # Sensor Settings (VLP-16)
+    lio_sam.sensor: "velodyne"
+    lio_sam.N_SCAN: 16
+    lio_sam.Horizon_SCAN: 1800
+    lio_sam.downsampleRate: 1
+    lio_sam.lidarMinRange: 1.0
+    lio_sam.lidarMaxRange: 1000.0
+
+    # IMU Settings (S3E platform calibration)
+    lio_sam.imuAccNoise: 1.0919628856399554e-02
+    lio_sam.imuGyrNoise: 1.0451440924866223e-02
+    lio_sam.imuAccBiasN: 2.1851827629113259e-04
+    lio_sam.imuGyrBiasN: 8.1770009351257180e-05
+    lio_sam.imuGravity: 9.79172227
+    lio_sam.imuRPYWeight: 0.01
+
+    # Extrinsics: T_lb (lidar -> imu) - S3E platform calibration
+    lio_sam.extrinsicTrans: [0.047665376129920, -0.144120962294238, 0.010086423805523]
+    lio_sam.extrinsicRot: [0.999457092910121, -0.031581578016513, 0.009387179146325,
+                            0.031588741556450, 0.999500765853014, -6.154009751693067e-04,
+                           -0.009363056101964, 9.115931250498338e-04, 0.999955754029662]
+    lio_sam.extrinsicRPY: [0.999457092910121, -0.031581578016513, 0.009387179146325,
+                            0.031588741556450, 0.999500765853014, -6.154009751693067e-04,
+                           -0.009363056101964, 9.115931250498338e-04, 0.999955754029662]
+
+    # LOAM feature threshold
+    lio_sam.edgeThreshold: 1.0
+    lio_sam.surfThreshold: 0.1
+    lio_sam.edgeFeatureMinValidNum: 10
+    lio_sam.surfFeatureMinValidNum: 100
+
+    # Voxel filter params (indoor/smaller environment settings)
+    lio_sam.odometrySurfLeafSize: 0.2
+    lio_sam.mappingCornerLeafSize: 0.1
+    lio_sam.mappingSurfLeafSize: 0.2
+
+    # Robot motion constraint
+    lio_sam.z_tollerance: 1000.0
+    lio_sam.rotation_tollerance: 1000.0
+
+    # CPU Params
+    lio_sam.numberOfCores: 8
+    lio_sam.mappingProcessInterval: 0.15
+
+    # Surrounding map
+    lio_sam.surroundingkeyframeAddingDistThreshold: 1.0
+    lio_sam.surroundingkeyframeAddingAngleThreshold: 0.2
+    lio_sam.surroundingKeyframeDensity: 2.0
+    lio_sam.surroundingKeyframeSearchRadius: 50.0
+
+    # Loop closure
+    lio_sam.loopClosureEnableFlag: true
+    lio_sam.loopClosureFrequency: 1.0
+    lio_sam.surroundingKeyframeSize: 50
+    lio_sam.historyKeyframeSearchRadius: 15.0
+    lio_sam.historyKeyframeSearchTimeDiff: 30.0
+    lio_sam.historyKeyframeSearchNum: 25
+    lio_sam.historyKeyframeFitnessScore: 0.3
+
+    # Visualization
+    lio_sam.globalMapVisualizationSearchRadius: 1000.0
+    lio_sam.globalMapVisualizationPoseDensity: 10.0
+    lio_sam.globalMapVisualizationLeafSize: 1.0

@@ -3,7 +3,7 @@
 
 // descriptor
 #include <nabo/nabo.h>
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <vector>
 #include <unordered_map>
 #include <opencv2/opencv.hpp>

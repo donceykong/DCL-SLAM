@@ -1,9 +1,10 @@
 #include "distributedMapping.h"
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 	class distributedMapping: constructor and destructor
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-distributedMapping::distributedMapping() : paramsServer()
+distributedMapping::distributedMapping(rclcpp::Node* node)
+    : paramsServer(node), tf_broadcaster_(node)
 {
 	string log_name = name_+"_distributed_mapping";
 	google::InitGoogleLogging(log_name.c_str());
@@ -29,25 +30,25 @@ distributedMapping::distributedMapping() : paramsServer()
 			if(intra_robot_loop_closure_enable_ || inter_robot_loop_closure_enable_)
 			{
 				// publish global descriptor
-				robot.pub_descriptors = nh.advertise<dcl_slam::global_descriptor>(
+				robot.pub_descriptors = nh->create_publisher<dcl_slam::msg::GlobalDescriptor>(
 					robot.name_+"/distributedMapping/globalDescriptors", 5);
 				// publish loop infomation
-				robot.pub_loop_info = nh.advertise<dcl_slam::loop_info>(
+				robot.pub_loop_info = nh->create_publisher<dcl_slam::msg::LoopInfo>(
 					robot.name_+"/distributedMapping/loopInfo", 5);
 			}
-			
+
 			// enable DGS
 			if(global_optmization_enable_)
 			{
-				robot.pub_optimization_state = nh.advertise<std_msgs::Int8>(
+				robot.pub_optimization_state = nh->create_publisher<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/optimizationState", 50);
-				robot.pub_rotation_estimate_state = nh.advertise<std_msgs::Int8>(
+				robot.pub_rotation_estimate_state = nh->create_publisher<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/rotationEstimateState", 50);
-				robot.pub_pose_estimate_state = nh.advertise<std_msgs::Int8>(
+				robot.pub_pose_estimate_state = nh->create_publisher<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/poseEstimateState", 50);
-				robot.pub_neighbor_rotation_estimates = nh.advertise<dcl_slam::neighbor_estimate>(
+				robot.pub_neighbor_rotation_estimates = nh->create_publisher<dcl_slam::msg::NeighborEstimate>(
 					robot.name_+"/distributedMapping/neighborRotationEstimates", 50);
-				robot.pub_neighbor_pose_estimates = nh.advertise<dcl_slam::neighbor_estimate>(
+				robot.pub_neighbor_pose_estimates = nh->create_publisher<dcl_slam::msg::NeighborEstimate>(
 					robot.name_+"/distributedMapping/neighborPoseEstimates", 50);
 			}
 		}
@@ -57,37 +58,60 @@ distributedMapping::distributedMapping() : paramsServer()
 			if(intra_robot_loop_closure_enable_ || inter_robot_loop_closure_enable_)
 			{
 				// subscribe global descriptor
-				robot.sub_descriptors = nh.subscribe<dcl_slam::global_descriptor>(
+				int id_copy = it;
+				robot.sub_descriptors = nh->create_subscription<dcl_slam::msg::GlobalDescriptor>(
 					robot.name_+"/distributedMapping/globalDescriptors", 50,
-					boost::bind(&distributedMapping::globalDescriptorHandler, this, _1, it));
+					[this, id_copy](dcl_slam::msg::GlobalDescriptor::ConstSharedPtr msg){
+						int id = id_copy;
+						this->globalDescriptorHandler(msg, id);
+					});
 				// subscribe loop infomation
-				robot.sub_loop_info = nh.subscribe<dcl_slam::loop_info>(
+				robot.sub_loop_info = nh->create_subscription<dcl_slam::msg::LoopInfo>(
 					robot.name_+"/distributedMapping/loopInfo", 50,
-					boost::bind(&distributedMapping::loopInfoHandler, this, _1, it));
+					[this, id_copy](dcl_slam::msg::LoopInfo::ConstSharedPtr msg){
+						int id = id_copy;
+						this->loopInfoHandler(msg, id);
+					});
 			}
 
 			if(global_optmization_enable_)
 			{
-				robot.sub_optimization_state = nh.subscribe<std_msgs::Int8>(
+				int id_copy = it;
+				robot.sub_optimization_state = nh->create_subscription<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/optimizationState", 50,
-					boost::bind(&distributedMapping::optStateHandler, this, _1, it));
-				robot.sub_rotation_estimate_state = nh.subscribe<std_msgs::Int8>(
+					[this, id_copy](std_msgs::msg::Int8::ConstSharedPtr msg){
+						int id = id_copy;
+						this->optStateHandler(msg, id);
+					});
+				robot.sub_rotation_estimate_state = nh->create_subscription<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/rotationEstimateState", 50,
-					boost::bind(&distributedMapping::rotationStateHandler, this, _1, it));
-				robot.sub_pose_estimate_state = nh.subscribe<std_msgs::Int8>(
+					[this, id_copy](std_msgs::msg::Int8::ConstSharedPtr msg){
+						int id = id_copy;
+						this->rotationStateHandler(msg, id);
+					});
+				robot.sub_pose_estimate_state = nh->create_subscription<std_msgs::msg::Int8>(
 					robot.name_+"/distributedMapping/poseEstimateState", 50,
-					boost::bind(&distributedMapping::poseStateHandler, this, _1, it));
-				robot.sub_neighbor_rotation_estimates = nh.subscribe<dcl_slam::neighbor_estimate>(
+					[this, id_copy](std_msgs::msg::Int8::ConstSharedPtr msg){
+						int id = id_copy;
+						this->poseStateHandler(msg, id);
+					});
+				robot.sub_neighbor_rotation_estimates = nh->create_subscription<dcl_slam::msg::NeighborEstimate>(
 					robot.name_+"/distributedMapping/neighborRotationEstimates", 50,
-					boost::bind(&distributedMapping::neighborRotationHandler, this, _1, it));
-				robot.sub_neighbor_pose_estimates = nh.subscribe<dcl_slam::neighbor_estimate>(
+					[this, id_copy](dcl_slam::msg::NeighborEstimate::ConstSharedPtr msg){
+						int id = id_copy;
+						this->neighborRotationHandler(msg, id);
+					});
+				robot.sub_neighbor_pose_estimates = nh->create_subscription<dcl_slam::msg::NeighborEstimate>(
 					robot.name_+"/distributedMapping/neighborPoseEstimates", 50,
-					boost::bind(&distributedMapping::neighborPoseHandler, this, _1, it));
+					[this, id_copy](dcl_slam::msg::NeighborEstimate::ConstSharedPtr msg){
+						int id = id_copy;
+						this->neighborPoseHandler(msg, id);
+					});
 			}
 		}
 
 		/*** other ***/
-		robot.time_cloud_input_stamp.init();
+		robot.time_cloud_input_stamp = rclcpp::Time(0);
 		robot.time_cloud_input = 0.0;
 
 		robot.keyframe_cloud.reset(new pcl::PointCloud<PointPose3D>());
@@ -98,27 +122,27 @@ distributedMapping::distributedMapping() : paramsServer()
 
 	/*** ros subscriber and publisher ***/
 	// loop closure visualization
-	pub_loop_closure_constraints = nh.advertise<visualization_msgs::MarkerArray>(
+	pub_loop_closure_constraints = nh->create_publisher<visualization_msgs::msg::MarkerArray>(
 		"distributedMapping/loopClosureConstraints", 1);
 	// scan2map cloud
-	pub_scan_of_scan2map = nh.advertise<sensor_msgs::PointCloud2>(
+	pub_scan_of_scan2map = nh->create_publisher<sensor_msgs::msg::PointCloud2>(
 		"distributedMapping/scanOfScan2map", 1);
-	pub_map_of_scan2map = nh.advertise<sensor_msgs::PointCloud2>(
+	pub_map_of_scan2map = nh->create_publisher<sensor_msgs::msg::PointCloud2>(
 		"distributedMapping/mapOfScan2map", 1);
 	// global map visualization
-	pub_global_map = nh.advertise<sensor_msgs::PointCloud2>(
+	pub_global_map = nh->create_publisher<sensor_msgs::msg::PointCloud2>(
 		"distributedMapping/globalMap", 1);
 	// path for independent robot
-	pub_global_path = nh.advertise<nav_msgs::Path>(
+	pub_global_path = nh->create_publisher<nav_msgs::msg::Path>(
 		"distributedMapping/path", 1);
-	pub_local_path = nh.advertise<nav_msgs::Path>(
+	pub_local_path = nh->create_publisher<nav_msgs::msg::Path>(
 		"distributedMapping/localPath", 1);
 	// keypose cloud
-	pub_keypose_cloud = nh.advertise<sensor_msgs::PointCloud2>(
+	pub_keypose_cloud = nh->create_publisher<sensor_msgs::msg::PointCloud2>(
 		"distributedMapping/keyposeCloud", 1);
 
 	/*** message information ***/
-	cloud_for_decript_ds.reset(new pcl::PointCloud<PointPose3D>()); 
+	cloud_for_decript_ds.reset(new pcl::PointCloud<PointPose3D>());
 
 	/*** downsample filter ***/
 	downsample_filter_for_descriptor.setLeafSize(descript_leaf_size_, descript_leaf_size_, descript_leaf_size_);
@@ -128,7 +152,6 @@ distributedMapping::distributedMapping() : paramsServer()
 	downsample_filter_for_inter_loop3.setLeafSize(map_leaf_size_, map_leaf_size_, map_leaf_size_);
 
 	/*** mutex ***/
-	// lock_on_call = vector<mutex>(number_of_robots_);
 	global_path.poses.clear();
 	local_path.poses.clear();
 
@@ -177,7 +200,7 @@ distributedMapping::distributedMapping() : paramsServer()
 
 	keyposes_cloud_3d.reset(new pcl::PointCloud<PointPose3D>());
 	keyposes_cloud_6d.reset(new pcl::PointCloud<PointPose6D>());
-	
+
 	/*** distributed pose graph optmazition ***/
 	optimizer = boost::shared_ptr<distributed_mapper::DistributedMapper>(
 		new distributed_mapper::DistributedMapper(id_ + 'a'));
@@ -195,7 +218,7 @@ distributedMapping::distributedMapping() : paramsServer()
 	prior_owner = id_;
 	prior_added = false;
 
-	adjacency_matrix = gtsam::zeros(number_of_robots_, number_of_robots_);
+	adjacency_matrix = gtsam::Matrix::Zero(number_of_robots_, number_of_robots_);
 	optimization_order.clear();
 	in_order = false;
 
@@ -236,7 +259,7 @@ distributedMapping::distributedMapping() : paramsServer()
 	rejected_keys.clear();
 	measurements_rejected_num = 0;
 	measurements_accepted_num = 0;
-	
+
 	optimizer->setUseBetweenNoiseFlag(use_between_noise_); // use between noise or not in optimizePoses
 	optimizer->setUseLandmarksFlag(use_landmarks_); // use landmarks
 	optimizer->loadSubgraphAndCreateSubgraphEdge(graph_values_vec); // load subgraphs
@@ -247,8 +270,9 @@ distributedMapping::distributedMapping() : paramsServer()
 
 	if(global_optmization_enable_)
 	{
-		distributed_mapping_thread = nh.createTimer(
-			ros::Duration(mapping_process_interval_), &distributedMapping::run, this);
+		distributed_mapping_thread = nh->create_wall_timer(
+			std::chrono::duration<double>(mapping_process_interval_),
+			std::bind(&distributedMapping::run, this));
 	}
 
 	LOG(INFO) << "distributed mapping class initialization finish" << endl;
@@ -259,7 +283,7 @@ distributedMapping::~distributedMapping()
 
 }
 
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * 
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 	class distributedMapping: other function
 * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void distributedMapping::lockOnCall()
@@ -294,7 +318,7 @@ Pose3 distributedMapping::getLatestEstimate()
 
 void distributedMapping::poseCovariance2msg(
 	const graph_utils::PoseWithCovariance& pose,
-	geometry_msgs::PoseWithCovariance& msg)
+	geometry_msgs::msg::PoseWithCovariance& msg)
 {
 	msg.pose.position.x = pose.pose.x();
 	msg.pose.position.y = pose.pose.y();
@@ -316,16 +340,16 @@ void distributedMapping::poseCovariance2msg(
 }
 
 void distributedMapping::msg2poseCovariance(
-	const geometry_msgs::PoseWithCovariance& msg,
+	const geometry_msgs::msg::PoseWithCovariance& msg,
 	graph_utils::PoseWithCovariance& pose)
 {
 	Rot3 rotation(msg.pose.orientation.w, msg.pose.orientation.x,
 		msg.pose.orientation.y, msg.pose.orientation.z);
 	Point3 translation(msg.pose.position.x, msg.pose.position.y, msg.pose.position.z);
-	
+
 	pose.pose = Pose3(rotation, translation);
 
-	pose.covariance_matrix = gtsam::zeros(6,6);
+	pose.covariance_matrix = gtsam::Matrix::Zero(6,6);
 	for(int i = 0; i < 6; i++)
 	{
 		for(int j = 0; j < 6; j++)
